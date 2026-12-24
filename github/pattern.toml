@@ -27,3 +27,10 @@ choices = [
     { label = "main", value = "main" },
     { label = "master", value = "master" },
 ]
+
+[[questions]]
+name = "python_versions"
+prompt = "Which Python versions should the tests run on?"
+help = "Separate the versions with commas. For example, '3.12, 3.13'"
+type = "str"
+default = "3.12, 3.13, 3.14"

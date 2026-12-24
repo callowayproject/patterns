@@ -41,3 +41,18 @@ def test_workflows_pass_actionlint(tmp_path: Path, branch: str):
 def test_tests_run_on_every_pull_request(tmp_path: Path):
     workflow = load(render(tmp_path) / "test.yaml")
     assert workflow["on"] == {"pull_request": ""}
+
+
+@pytest.mark.parametrize(
+    ["answers", "expected"],
+    [
+        pytest.param({}, ["3.12", "3.13", "3.14"], id="default"),
+        pytest.param({"python_versions": "3.10,3.14"}, ["3.10", "3.14"], id="several"),
+        pytest.param({"python_versions": "3.14"}, ["3.14"], id="one"),
+    ],
+)
+def test_python_versions_come_from_the_answer(tmp_path: Path, answers: dict, expected: list):
+    source = (render(tmp_path, **answers) / "test.yaml").read_text()
+    # Use the default loader: an unquoted 3.10 would be read as 3.1.
+    workflow = yaml.safe_load(source)
+    assert workflow["jobs"]["test"]["strategy"]["matrix"]["python-version"] == expected

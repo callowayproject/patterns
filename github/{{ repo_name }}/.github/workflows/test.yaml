@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: [{% for version in python_versions.split(",") %}"{{ version|trim }}"{{ "" if loop.last else ", " }}{% endfor %}]
 
     steps:
     - uses: actions/checkout@v7
