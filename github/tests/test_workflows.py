@@ -71,3 +71,19 @@ def test_aggregate_job_passes_only_when_the_matrix_does(tmp_path: Path, matrix_r
     [step] = job["steps"]
     script = step["run"].replace("${{ needs.test.result }}", matrix_result)
     assert (subprocess.run(["bash", "-e", "-c", script]).returncode == 0) is passes
+
+
+def test_version_bump_pushes_with_the_app_token(tmp_path: Path):
+    job = load(render(tmp_path) / "bump-version.yaml")["jobs"]["bump-version"]
+    uses = [step.get("uses", "").split("@")[0] for step in job["steps"]]
+    token = job["steps"][uses.index("actions/create-github-app-token")]
+    checkout = job["steps"][uses.index("actions/checkout")]
+
+    assert uses.index("actions/create-github-app-token") < uses.index("actions/checkout")
+    assert token["with"]["app-id"] == "${{ secrets.RELEASE_APP_ID }}"
+    assert token["with"]["private-key"] == "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+    # git push uses the credentials that checkout saves, for commits and tags alike.
+    assert checkout["with"]["token"] == f"${{{{ steps.{token['id']}.outputs.token }}}}"
+    assert checkout["with"].get("persist-credentials", "true") == "true"
+    # The default token must not be able to push.
+    assert job["permissions"] == {"contents": "read"}
