@@ -1,0 +1,89 @@
+"""
+Checks of the workflows rendered from the github pattern.
+
+Run with: uv run --with project-forge --with actionlint-py pytest github/tests
+"""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from project_forge.testing import Forger
+
+PATTERN_PATH = Path(__file__).parent.parent / "pattern.toml"
+
+
+def render(output_dir: Path, **answers: str) -> Path:
+    """Render the pattern and return the path to its workflows."""
+    context = {"project_name": "My Project", "default_branch": "main", **answers}
+    result = Forger(output_dir).forge(PATTERN_PATH, initial_context=context)
+    assert result.exception is None
+    return result.project_dir / ".github" / "workflows"
+
+
+def load(path: Path) -> dict:
+    """Load a workflow. BaseLoader keeps every scalar a string, so `on` is not read as a boolean."""
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+
+@pytest.mark.parametrize("branch", ["main", "master"])
+def test_workflows_pass_actionlint(tmp_path: Path, branch: str):
+    workflows = render(tmp_path, default_branch=branch)
+    assert load(workflows / "bump-version.yaml")["on"]["pull_request"]["branches"] == [branch]
+
+    files = sorted(str(path) for path in workflows.iterdir())
+    result = subprocess.run(["actionlint", "-no-color", *files], capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_tests_run_on_every_pull_request(tmp_path: Path):
+    workflow = load(render(tmp_path) / "test.yaml")
+    assert workflow["on"] == {"pull_request": ""}
+
+
+@pytest.mark.parametrize(
+    ["answers", "expected"],
+    [
+        pytest.param({}, ["3.12", "3.13", "3.14"], id="default"),
+        pytest.param({"python_versions": "3.10,3.14"}, ["3.10", "3.14"], id="several"),
+        pytest.param({"python_versions": "3.14"}, ["3.14"], id="one"),
+    ],
+)
+def test_python_versions_come_from_the_answer(tmp_path: Path, answers: dict, expected: list):
+    source = (render(tmp_path, **answers) / "test.yaml").read_text()
+    # Use the default loader: an unquoted 3.10 would be read as 3.1.
+    workflow = yaml.safe_load(source)
+    assert workflow["jobs"]["test"]["strategy"]["matrix"]["python-version"] == expected
+
+
+@pytest.mark.parametrize(
+    ["matrix_result", "passes"],
+    [("success", True), ("failure", False), ("cancelled", False), ("skipped", False)],
+)
+def test_aggregate_job_passes_only_when_the_matrix_does(tmp_path: Path, matrix_result: str, passes: bool):
+    jobs = load(render(tmp_path) / "test.yaml")["jobs"]
+    [job] = [job for job in jobs.values() if job.get("name") == "Tests passed"]
+    assert job["needs"] == "test"
+    assert job["if"] == "always()"  # Without this, a failed matrix skips the job, and a skipped check counts as passed.
+
+    [step] = job["steps"]
+    script = step["run"].replace("${{ needs.test.result }}", matrix_result)
+    assert (subprocess.run(["bash", "-e", "-c", script]).returncode == 0) is passes
+
+
+def test_version_bump_pushes_with_the_app_token(tmp_path: Path):
+    job = load(render(tmp_path) / "bump-version.yaml")["jobs"]["bump-version"]
+    uses = [step.get("uses", "").split("@")[0] for step in job["steps"]]
+    token = job["steps"][uses.index("actions/create-github-app-token")]
+    checkout = job["steps"][uses.index("actions/checkout")]
+
+    assert uses.index("actions/create-github-app-token") < uses.index("actions/checkout")
+    assert token["with"]["app-id"] == "${{ secrets.RELEASE_APP_ID }}"
+    assert token["with"]["private-key"] == "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+    # git push uses the credentials that checkout saves, for commits and tags alike.
+    assert checkout["with"]["token"] == f"${{{{ steps.{token['id']}.outputs.token }}}}"
+    assert checkout["with"].get("persist-credentials", "true") == "true"
+    # The default token must not be able to push.
+    assert job["permissions"] == {"contents": "read"}

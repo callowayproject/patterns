@@ -2,9 +2,6 @@ name: Test
 
 on:
   pull_request:
-    paths:
-      - '{{ package_name }}/*'
-      - 'tests/*'
 
 jobs:
   test:
@@ -12,18 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: [{% for version in python_versions.split(",") %}"{{ version|trim }}"{{ "" if loop.last else ", " }}{% endfor %}]
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Install uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@v10.4.2
       with:
         enable-cache: true
 
     - name: Set up Python {% raw %}${{ matrix.python-version }}{% endraw %}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: {% raw %}${{ matrix.python-version }}{% endraw %}
 
@@ -32,3 +29,14 @@ jobs:
 
     - name: Run Tests
       run: uv run pytest
+
+  tests-passed:
+    # The required check. Every repo uses this name, so do not change it.
+    name: Tests passed
+    needs: test
+    # Always run: a skipped job would satisfy the required check.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check the result of every test job
+      run: test "{% raw %}${{ needs.test.result }}{% endraw %}" = "success"
