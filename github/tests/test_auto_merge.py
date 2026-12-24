@@ -10,7 +10,7 @@ def test_safe_dependency_updates_are_merged_by_the_shared_workflow(tmp_path: Pat
     workflow = load(workflows / "auto-merge.yaml")
     # The shared workflow has a job for the first, and one for the other two.
     assert workflow["on"] == {
-        "pull_request_target": "",
+        "pull_request": "",  # GitHub blocks pull_request_target in public repositories.
         "status": "",
         "workflow_run": {"workflows": [load(workflows / "test.yaml")["name"]], "types": ["completed"]},
     }
