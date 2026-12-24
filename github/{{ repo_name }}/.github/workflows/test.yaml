@@ -29,3 +29,14 @@ jobs:
 
     - name: Run Tests
       run: uv run pytest
+
+  tests-passed:
+    # The required check. Every repo uses this name, so do not change it.
+    name: Tests passed
+    needs: test
+    # Always run: a skipped job would satisfy the required check.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check the result of every test job
+      run: test "{% raw %}${{ needs.test.result }}{% endraw %}" = "success"

@@ -56,3 +56,18 @@ def test_python_versions_come_from_the_answer(tmp_path: Path, answers: dict, exp
     # Use the default loader: an unquoted 3.10 would be read as 3.1.
     workflow = yaml.safe_load(source)
     assert workflow["jobs"]["test"]["strategy"]["matrix"]["python-version"] == expected
+
+
+@pytest.mark.parametrize(
+    ["matrix_result", "passes"],
+    [("success", True), ("failure", False), ("cancelled", False), ("skipped", False)],
+)
+def test_aggregate_job_passes_only_when_the_matrix_does(tmp_path: Path, matrix_result: str, passes: bool):
+    jobs = load(render(tmp_path) / "test.yaml")["jobs"]
+    [job] = [job for job in jobs.values() if job.get("name") == "Tests passed"]
+    assert job["needs"] == "test"
+    assert job["if"] == "always()"  # Without this, a failed matrix skips the job, and a skipped check counts as passed.
+
+    [step] = job["steps"]
+    script = step["run"].replace("${{ needs.test.result }}", matrix_result)
+    assert (subprocess.run(["bash", "-e", "-c", script]).returncode == 0) is passes
