@@ -10,6 +10,10 @@ jobs:
   publish-docs:
 
     runs-on: ubuntu-latest
+    # Every job that pushes to gh-pages takes turns. `queue: max` keeps all the waiting jobs, not only the newest.
+    concurrency:
+      group: gh-pages
+      queue: max
     permissions:
       contents: write
       pull-requests: write
@@ -31,12 +35,18 @@ jobs:
       with:
         python-version: "3.12"
 
-    - name: Set up Git
-      uses: fregante/setup-git-user@v2
-
     - name: Install dependencies
       run: uv sync --group docs
 
-    - name: Build and publish docs
-      run: uv run mkdocs gh-deploy --strict
+    - name: Build docs
+      run: |
+        uv run mkdocs build --strict
+        touch site/.nojekyll  # Publish the files as they are, without Jekyll.
+
+    - name: Publish docs
+      uses: JamesIves/github-pages-deploy-action@v4
+      with:
+        folder: site
+        clean-exclude: pr-preview/
+        force: false
   {% endraw %}
