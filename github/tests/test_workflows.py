@@ -153,3 +153,14 @@ def test_docs_publishing_takes_turns(tmp_path: Path):
         [job] = load(workflows / name)["jobs"].values()
         # Without `queue: max`, GitHub cancels all but the newest waiting job.
         assert job["concurrency"] == {"group": "gh-pages", "queue": "max"}
+
+
+def test_pull_requests_are_reviewed_by_the_shared_workflow(tmp_path: Path):
+    workflow = load(render(tmp_path) / "pr-review.yaml")
+    assert workflow["on"] == {"pull_request": ""}  # Opened, reopened and pushed to.
+
+    [job] = workflow["jobs"].values()
+    assert job["uses"] == "callowayproject/.github/.github/workflows/pr-review.yaml@main"
+    # The shared workflow asks for these. If the caller grants less, GitHub refuses to start it.
+    assert job["permissions"] == {"contents": "read", "issues": "read", "pull-requests": "write"}
+    assert job["secrets"] == {"OPENROUTER_API_KEY": "${{ secrets.OPENROUTER_API_KEY }}"}
