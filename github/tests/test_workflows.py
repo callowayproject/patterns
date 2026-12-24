@@ -30,7 +30,7 @@ def load(path: Path) -> dict:
 @pytest.mark.parametrize("branch", ["main", "master"])
 def test_workflows_pass_actionlint(tmp_path: Path, branch: str):
     workflows = render(tmp_path, default_branch=branch)
-    assert load(workflows / "bump-version.yaml")["on"]["pull_request"]["branches"] == [branch]
+    assert load(workflows / "bump-version.yaml")["on"] == {"push": {"branches": [branch]}}
 
     files = sorted(str(path) for path in workflows.iterdir())
     # ponytail: actionlint 1.7.12 does not know `queue` yet. Remove the exception when it does.
@@ -89,6 +89,44 @@ def test_version_bump_pushes_with_the_app_token(tmp_path: Path):
     assert checkout["with"].get("persist-credentials", "true") == "true"
     # The default token must not be able to push.
     assert job["permissions"] == {"contents": "read"}
+
+
+def test_version_bump_skips_pushes_by_bots(tmp_path: Path):
+    # The App pushes the bump, and unlike GITHUB_TOKEN its pushes start workflows.
+    job = load(render(tmp_path) / "bump-version.yaml")["jobs"]["bump-version"]
+    assert job["if"] == "github.event.sender.type != 'Bot'"
+
+
+def test_release_starts_the_build_as_its_own_run_of_the_new_tag(tmp_path: Path):
+    workflows = render(tmp_path)
+    job = load(workflows / "bump-version.yaml")["jobs"]["start-build"]
+    [step] = job["steps"]
+    assert job["permissions"] == {"actions": "write"}
+    assert step["env"]["TAG"] == "${{ needs.bump-version.outputs.tag_name }}"
+    # `gh` replaced by `echo` shows the command that would run.
+    result = subprocess.run(
+        ["bash", "-e", "-c", "gh() { echo \"$@\"; }\n" + step["run"]],
+        env={"TAG": "1.2.3"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.split() == ["workflow", "run", "build-python.yaml", "--ref", "1.2.3", "-f", "ref=1.2.3"]
+    # PyPI rejects attestations made in a called workflow, so it must not be callable.
+    assert set(load(workflows / "build-python.yaml")["on"]) == {"workflow_dispatch"}
+
+
+@pytest.mark.parametrize(
+    ["workflow", "job"],
+    [
+        ("build-python.yaml", "build-package"),
+        ("release-github.yaml", "release-github"),
+        ("release-container.yaml", "build-and-push-image"),
+    ],
+)
+def test_release_jobs_check_out_the_requested_ref(tmp_path: Path, workflow: str, job: str):
+    steps = load(render(tmp_path) / workflow)["jobs"][job]["steps"]
+    [checkout] = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
+    assert checkout["with"]["ref"] == "${{ inputs.ref }}"
 
 
 def test_docs_preview_publishes_only_to_the_preview_location(tmp_path: Path):

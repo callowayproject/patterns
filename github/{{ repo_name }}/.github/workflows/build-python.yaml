@@ -1,13 +1,6 @@
 {% raw %}name: Build Python Package
 
 on:
-  workflow_call:
-    inputs:
-      ref:
-        description: The branch, tag or SHA to checkout. Otherwise, uses the default branch.
-        required: false
-        type: string
-        default: ""
   workflow_dispatch:
     inputs:
       ref:
