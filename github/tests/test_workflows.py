@@ -157,7 +157,10 @@ def test_docs_publishing_takes_turns(tmp_path: Path):
 
 def test_pull_requests_are_reviewed_by_the_shared_workflow(tmp_path: Path):
     workflow = load(render(tmp_path) / "pr-review.yaml")
-    assert workflow["on"] == {"pull_request": ""}  # Opened, reopened and pushed to.
+    assert workflow["on"] == {
+        "pull_request": "",  # Opened, reopened and pushed to.
+        "pull_request_target": {"types": ["labeled"]},  # For forks.
+    }
 
     [job] = workflow["jobs"].values()
     assert job["uses"] == "callowayproject/.github/.github/workflows/pr-review.yaml@main"
