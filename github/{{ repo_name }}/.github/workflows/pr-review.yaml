@@ -1,0 +1,15 @@
+name: Review
+
+on:
+  pull_request:
+{% raw %}
+jobs:
+  review:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    uses: callowayproject/.github/.github/workflows/pr-review.yaml@main
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+{% endraw %}
