@@ -2,9 +2,6 @@ name: Test
 
 on:
   pull_request:
-    paths:
-      - '{{ package_name }}/*'
-      - 'tests/*'
 
 jobs:
   test:
@@ -15,15 +12,15 @@ jobs:
         python-version: ["3.12", "3.13"]
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Install uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@v10.4.2
       with:
         enable-cache: true
 
     - name: Set up Python {% raw %}${{ matrix.python-version }}{% endraw %}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: {% raw %}${{ matrix.python-version }}{% endraw %}
 
