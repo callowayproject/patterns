@@ -33,7 +33,9 @@ def test_workflows_pass_actionlint(tmp_path: Path, branch: str):
     assert load(workflows / "bump-version.yaml")["on"]["pull_request"]["branches"] == [branch]
 
     files = sorted(str(path) for path in workflows.iterdir())
-    result = subprocess.run(["actionlint", "-no-color", *files], capture_output=True, text=True)
+    # ponytail: actionlint 1.7.12 does not know `queue` yet. Remove the exception when it does.
+    ignore = ["-ignore", 'unexpected key "queue" for "concurrency" section']
+    result = subprocess.run(["actionlint", "-no-color", *ignore, *files], capture_output=True, text=True)
 
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -87,3 +89,29 @@ def test_version_bump_pushes_with_the_app_token(tmp_path: Path):
     assert checkout["with"].get("persist-credentials", "true") == "true"
     # The default token must not be able to push.
     assert job["permissions"] == {"contents": "read"}
+
+
+def test_docs_preview_publishes_only_to_the_preview_location(tmp_path: Path):
+    job = load(render(tmp_path) / "publish-docs-preview.yaml")["jobs"]["publish-preview-docs"]
+    commands = [step["run"] for step in job["steps"] if "run" in step]
+    assert commands == ["uv sync --group docs", "uv run mkdocs build --strict"]
+    # Without another umbrella-dir, this action writes only to pr-preview/pr-<number>.
+    assert job["steps"][-1]["uses"].startswith("rossjrw/pr-preview-action@")
+    assert job["steps"][-1]["with"] == {"source-dir": "./site/"}
+
+
+def test_live_docs_keep_the_previews(tmp_path: Path):
+    job = load(render(tmp_path) / "publish-docs.yaml")["jobs"]["publish-docs"]
+    assert "gh-deploy" not in str(job)  # It replaces the whole branch, previews included.
+    deploy = job["steps"][-1]
+    assert deploy["uses"].startswith("JamesIves/github-pages-deploy-action@")
+    assert deploy["with"]["clean-exclude"] == "pr-preview/"
+    assert deploy["with"]["force"] == "false"  # The default is a force push.
+
+
+def test_docs_publishing_takes_turns(tmp_path: Path):
+    workflows = render(tmp_path)
+    for name in ("publish-docs.yaml", "publish-docs-preview.yaml"):
+        [job] = load(workflows / name)["jobs"].values()
+        # Without `queue: max`, GitHub cancels all but the newest waiting job.
+        assert job["concurrency"] == {"group": "gh-pages", "queue": "max"}
