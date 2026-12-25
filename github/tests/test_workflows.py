@@ -45,6 +45,11 @@ def test_tests_run_on_every_pull_request(tmp_path: Path):
     assert workflow["on"] == {"pull_request": ""}
 
 
+def test_tests_get_a_read_only_token(tmp_path: Path):
+    """The organization's default token can write."""
+    assert load(render(tmp_path) / "test.yaml")["permissions"] == {"contents": "read"}
+
+
 @pytest.mark.parametrize(
     ["answers", "expected"],
     [
