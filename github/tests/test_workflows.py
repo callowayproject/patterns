@@ -29,7 +29,7 @@ def load(path: Path) -> dict:
 
 @pytest.mark.parametrize("branch", ["main", "master"])
 def test_workflows_pass_actionlint(tmp_path: Path, branch: str):
-    workflows = render(tmp_path, default_branch=branch)
+    workflows = render(tmp_path, default_branch=branch, container="yes" if branch == "main" else "")
     assert load(workflows / "bump-version.yaml")["on"] == {"push": {"branches": [branch]}}
 
     files = sorted(str(path) for path in workflows.iterdir())
@@ -80,58 +80,61 @@ def test_aggregate_job_passes_only_when_the_matrix_does(tmp_path: Path, matrix_r
     assert (subprocess.run(["bash", "-e", "-c", script]).returncode == 0) is passes
 
 
-def test_version_bump_pushes_with_the_app_token(tmp_path: Path):
-    job = load(render(tmp_path) / "bump-version.yaml")["jobs"]["bump-version"]
-    uses = [step.get("uses", "").split("@")[0] for step in job["steps"]]
-    token = job["steps"][uses.index("actions/create-github-app-token")]
-    checkout = job["steps"][uses.index("actions/checkout")]
-
-    assert uses.index("actions/create-github-app-token") < uses.index("actions/checkout")
-    assert token["with"]["app-id"] == "${{ secrets.RELEASE_APP_ID }}"
-    assert token["with"]["private-key"] == "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
-    # git push uses the credentials that checkout saves, for commits and tags alike.
-    assert checkout["with"]["token"] == f"${{{{ steps.{token['id']}.outputs.token }}}}"
-    assert checkout["with"].get("persist-credentials", "true") == "true"
-    # The default token must not be able to push.
-    assert job["permissions"] == {"contents": "read"}
-
-
-def test_version_bump_skips_pushes_by_bots(tmp_path: Path):
-    # The App pushes the bump, and unlike GITHUB_TOKEN its pushes start workflows.
-    job = load(render(tmp_path) / "bump-version.yaml")["jobs"]["bump-version"]
-    assert job["if"] == "github.event.sender.type != 'Bot'"
-
-
-def test_release_starts_the_build_as_its_own_run_of_the_new_tag(tmp_path: Path):
-    workflows = render(tmp_path)
-    job = load(workflows / "bump-version.yaml")["jobs"]["start-build"]
-    [step] = job["steps"]
-    assert job["permissions"] == {"actions": "write"}
-    assert step["env"]["TAG"] == "${{ needs.bump-version.outputs.tag_name }}"
-    # `gh` replaced by `echo` shows the command that would run.
-    result = subprocess.run(
-        ["bash", "-e", "-c", "gh() { echo \"$@\"; }\n" + step["run"]],
-        env={"TAG": "1.2.3"},
-        capture_output=True,
-        text=True,
-    )
-    assert result.stdout.split() == ["workflow", "run", "build-python.yaml", "--ref", "1.2.3", "-f", "ref=1.2.3"]
-    # PyPI rejects attestations made in a called workflow, so it must not be callable.
-    assert set(load(workflows / "build-python.yaml")["on"]) == {"workflow_dispatch"}
+SHARED = "callowayproject/.github/.github/workflows"
 
 
 @pytest.mark.parametrize(
-    ["workflow", "job"],
+    ["workflow", "job", "shared", "permissions"],
     [
-        ("build-python.yaml", "build-package"),
-        ("release-github.yaml", "release-github"),
-        ("release-container.yaml", "build-and-push-image"),
+        ("bump-version.yaml", "bump-version", "bump-version", {"actions": "write", "contents": "read"}),
+        (
+            "bump-version-preview.yaml",
+            "preview-version",
+            "bump-version-preview",
+            {"contents": "read", "pull-requests": "write"},
+        ),
+        (
+            "codeql-analysis.yml",
+            "analyze",
+            "codeql",
+            {"actions": "read", "contents": "read", "security-events": "write"},
+        ),
+        ("build-python.yaml", "release-github", "release-github", {"contents": "write"}),
+        (
+            "build-python.yaml",
+            "release-container",
+            "release-container",
+            {"contents": "read", "packages": "write", "attestations": "write", "id-token": "write"},
+        ),
     ],
 )
-def test_release_jobs_check_out_the_requested_ref(tmp_path: Path, workflow: str, job: str):
-    steps = load(render(tmp_path) / workflow)["jobs"][job]["steps"]
-    [checkout] = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
+def test_release_steps_call_the_shared_workflows(tmp_path: Path, workflow: str, job: str, shared: str, permissions: dict):
+    called = load(render(tmp_path, container="yes") / workflow)["jobs"][job]
+    assert called["uses"] == f"{SHARED}/{shared}.yaml@main"
+    # The shared workflow asks for these. If the caller grants less, GitHub refuses to start it.
+    assert called["permissions"] == permissions
+
+
+def test_version_bump_passes_the_app_secrets(tmp_path: Path):
+    secrets = load(render(tmp_path) / "bump-version.yaml")["jobs"]["bump-version"]["secrets"]
+    assert secrets == {name: f"${{{{ secrets.{name} }}}}" for name in ("RELEASE_APP_ID", "RELEASE_APP_PRIVATE_KEY")}
+
+
+@pytest.mark.parametrize("container", ["", "yes"])
+def test_only_a_repo_with_a_container_publishes_one(tmp_path: Path, container: str):
+    jobs = load(render(tmp_path, container=container) / "build-python.yaml")["jobs"]
+    assert ("release-container" in jobs) is bool(container)
+
+
+def test_the_package_is_built_and_published_by_the_repos_own_workflow(tmp_path: Path):
+    workflow = load(render(tmp_path) / "build-python.yaml")
+    # PyPI rejects trusted publishing and attestations from a called workflow, so it must not be callable.
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    [checkout] = [s for s in workflow["jobs"]["build-package"]["steps"] if s.get("uses", "").startswith("actions/checkout@")]
     assert checkout["with"]["ref"] == "${{ inputs.ref }}"
+    publish = workflow["jobs"]["release-pypi"]
+    assert publish["permissions"] == {"contents": "read", "id-token": "write"}
+    assert publish["steps"][-1]["uses"].startswith("pypa/gh-action-pypi-publish@")
 
 
 def test_docs_preview_publishes_only_to_the_preview_location(tmp_path: Path):

@@ -34,3 +34,10 @@ prompt = "Which Python versions should the tests run on?"
 help = "Separate the versions with commas. For example, '3.12, 3.13'"
 type = "str"
 default = "3.12, 3.13, 3.14"
+
+[[questions]]
+name = "container"
+prompt = "Does the project publish a container?"
+help = "Any text means yes. It needs a Dockerfile in the root of the repository."
+type = "str"
+default = ""
