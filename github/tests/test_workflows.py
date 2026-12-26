@@ -146,6 +146,16 @@ def test_docs_preview_publishes_only_to_the_preview_location(tmp_path: Path):
     assert job["steps"][-1]["with"] == {"source-dir": "./site/"}
 
 
+def test_vitepress_docs_use_the_shared_workflow(tmp_path: Path):
+    workflow = load(render(tmp_path, vitepress_directory="docs") / "docs.yaml")
+    assert workflow["on"]["push"] == {"branches": ["main"]}
+    assert "closed" in workflow["on"]["pull_request"]["types"]  # That removes the preview.
+    [job] = workflow["jobs"].values()
+    assert job["uses"] == f"{SHARED}/docs-vitepress.yaml@main"
+    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
+    assert job["with"] == {"directory": "docs"}
+
+
 def test_live_docs_keep_the_previews(tmp_path: Path):
     job = load(render(tmp_path) / "publish-docs.yaml")["jobs"]["publish-docs"]
     assert "gh-deploy" not in str(job)  # It replaces the whole branch, previews included.
