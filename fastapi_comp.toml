@@ -1,0 +1,9 @@
+steps = [
+    { pattern_location = "python-boilerplate/pattern.toml" },
+    { pattern_location = "gen-changelog/pattern.toml" },
+    { pattern_location = "license/pattern.toml" },
+    { pattern_location = "mkdocs/pattern.toml" },
+    { pattern_location = "github/pattern.toml" },
+    { pattern_location = "fastapi/pattern.toml" },
+    { command = ["git", "init", "{{ repo_name }}"] },
+]
