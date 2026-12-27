@@ -41,3 +41,10 @@ prompt = "Does the project publish a container?"
 help = "Any text means yes. It needs a Dockerfile in the root of the repository."
 type = "str"
 default = ""
+
+[[questions]]
+name = "vitepress_directory"
+prompt = "Which directory holds the package.json of the VitePress docs?"
+help = "Only for docs.yaml. A project with MkDocs deletes that file, and one with VitePress deletes publish-docs*.yaml."
+type = "str"
+default = "."
